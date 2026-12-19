@@ -1,23 +1,24 @@
 
 import socket
-import json
 import os
+import json
 import hashlib
 import random
-from protocol import create_packet, parse_packet, SYN, ACK, FIN, DATA, MSS
+
+from protocol import create_packet, parse_packet, SYN, ACK, FIN, DATA
 
 HOST = "0.0.0.0"
 PORT = 9000
 
-BUFFER_SIZE = 64000
+BUFFER_SIZE = 4000
 OUTPUT_DIR = "received_files"
-TIMEOUT = 1.0
+TIMEOUT = 1
+MAX_RETRIES = 30
 
 
 class MiniTCPReceiver:
     def __init__(self):
         self.server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.server.bind((HOST, PORT))
         self.server.settimeout(TIMEOUT)
 
@@ -30,13 +31,28 @@ class MiniTCPReceiver:
         self.received_size = 0
 
         self.buffer = bytearray()
-        self.file = None
 
         os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-    def send_packet(self, seq, ack, flags, window, payload=b""):
-        packet = create_packet(seq, ack, flags, window, payload)
+    def get_window(self):
+        return BUFFER_SIZE - len(self.buffer)
+
+    def send_packet(self, seq, ack, flags, payload=b""):
+        packet = create_packet(
+            seq,
+            ack,
+            flags,
+            self.get_window(),
+            payload
+        )
         self.server.sendto(packet, self.client)
+
+    def send_ack(self):
+        self.send_packet(
+            self.server_seq + 1,
+            self.expected_seq,
+            ACK
+        )
 
     def receive_packet(self):
         try:
@@ -47,18 +63,13 @@ class MiniTCPReceiver:
         if address != self.client:
             return None
 
-        return parse_packet(packet)
+        parsed = parse_packet(packet)
 
-    def get_window(self):
-        return max(0, BUFFER_SIZE - len(self.buffer))
+        if parsed is None:
+            print("[CKSUM_ERR] Invalid packet discarded.")
+            return None
 
-    def send_ack(self):
-        self.send_packet(
-            self.server_seq + 1,
-            self.expected_seq,
-            ACK,
-            self.get_window()
-        )
+        return parsed
 
     def handshake(self):
         print("Waiting for connection...")
@@ -70,63 +81,59 @@ class MiniTCPReceiver:
             if parsed is None:
                 continue
 
-            if parsed["flags"] == SYN:
+            if parsed["flags"] & SYN:
                 self.client = address
                 self.expected_seq = parsed["seq_num"] + 1
 
                 self.send_packet(
                     self.server_seq,
                     self.expected_seq,
-                    SYN | ACK,
-                    BUFFER_SIZE
+                    SYN | ACK
                 )
-
                 break
 
-        while True:
+        retries = 0
+
+        while retries < MAX_RETRIES:
             parsed = self.receive_packet()
 
             if parsed is None:
-                continue
-
-            if parsed["flags"] == SYN:
-                self.send_packet(
-                    self.server_seq,
-                    self.expected_seq,
-                    SYN | ACK,
-                    BUFFER_SIZE
-                )
-                continue
-
-            if parsed["flags"] & ACK:
-                if parsed["ack_num"] == self.server_seq + 1:
-                    break
-
-        print("Connection established.")
-
-    def receive_metadata(self):
-        while True:
-            parsed = self.receive_packet()
-
-            if parsed is None:
+                retries += 1
                 continue
 
             if parsed["flags"] & SYN:
                 self.send_packet(
                     self.server_seq,
                     self.expected_seq,
-                    SYN | ACK,
-                    self.get_window()
+                    SYN | ACK
                 )
+                continue
+
+            if parsed["flags"] & ACK:
+                if parsed["ack_num"] == self.server_seq + 1:
+                    print("[CONN] Connection established.")
+                    return True
+
+        return False
+
+    def receive_metadata(self):
+        retries = 0
+
+        while retries < MAX_RETRIES:
+            parsed = self.receive_packet()
+
+            if parsed is None:
+                retries += 1
                 continue
 
             if parsed["flags"] & ACK and parsed["payload"]:
                 try:
-                    metadata = json.loads(parsed["payload"].decode("utf-8"))
+                    metadata = json.loads(
+                        parsed["payload"].decode("utf-8")
+                    )
 
                     filename = metadata["filename"]
                     filesize = metadata["filesize"]
-                    return_delay = metadata["return_delay_ms"]
 
                     if not isinstance(filename, str) or not filename:
                         continue
@@ -134,49 +141,50 @@ class MiniTCPReceiver:
                     if not isinstance(filesize, int) or filesize < 0:
                         continue
 
-                    if not isinstance(return_delay, (int, float)) or return_delay < 0:
+                    self.filename = os.path.basename(
+                        filename.replace("\\", "/")
+                    )
+
+                    if self.filename in ("", ".", ".."):
                         continue
 
-                    self.filename = filename.replace("\\", "/").split("/")[-1]
                     self.filesize = filesize
 
                     self.send_ack()
-                    print("File information received.")
-                    return
+                    return True
 
-                except (ValueError, KeyError, TypeError, UnicodeDecodeError):
+                except (ValueError, KeyError, TypeError):
                     continue
 
-    def flush_buffer(self):
+        return False
+
+    def flush_buffer(self, output):
         if self.buffer:
-            self.file.write(self.buffer)
-            self.file.flush()
+            output.write(self.buffer)
+            output.flush()
             self.buffer.clear()
 
     def receive_data(self):
-        output_path = os.path.join(OUTPUT_DIR, self.filename)
+        path = os.path.join(
+            OUTPUT_DIR,
+            "recv_" + self.filename
+        )
 
-        with open(output_path, "wb") as output:
-            self.file = output
+        retries = 0
 
-            while True:
+        with open(path, "wb") as output:
+            while retries < MAX_RETRIES:
                 parsed = self.receive_packet()
 
                 if parsed is None:
+                    retries += 1
                     continue
+
+                retries = 0
 
                 flags = parsed["flags"]
                 seq = parsed["seq_num"]
                 payload = parsed["payload"]
-
-                if flags & SYN:
-                    self.send_packet(
-                        self.server_seq,
-                        self.expected_seq,
-                        SYN | ACK,
-                        self.get_window()
-                    )
-                    continue
 
                 if flags & DATA:
                     if seq == self.expected_seq:
@@ -188,33 +196,40 @@ class MiniTCPReceiver:
                         self.received_size += len(payload)
                         self.expected_seq += 1
 
-                        if len(self.buffer) >= BUFFER_SIZE:
-                            self.send_ack()
-                            self.flush_buffer()
-
                         self.send_ack()
+
+                        if self.get_window() == 0:
+                            self.flush_buffer(output)
+                            self.send_ack()
 
                     else:
+                        if seq > self.expected_seq:
+                            print(
+                                f"[OUT_OF_ORDER] Expected {self.expected_seq}, "
+                                f"got {seq}"
+                            )
+                        else:
+                            print(f"[DUPLICATE] Seq #{seq}")
+
                         self.send_ack()
 
-                    continue
+                elif flags & FIN:
+                    if self.received_size != self.filesize:
+                        self.send_ack()
+                        continue
 
-                if flags & FIN:
-                    if seq == self.expected_seq:
-                        self.flush_buffer()
-                        self.expected_seq += 1
-
+                    self.flush_buffer(output)
+                    self.expected_seq = seq + 1
                     self.send_ack()
-                    break
+                    return True
 
-            self.flush_buffer()
+        return False
 
-        print("File received successfully.")
-
-    def report(self):
-        path = os.path.join(OUTPUT_DIR, self.filename)
-
-        actual_size = os.path.getsize(path)
+    def create_report(self):
+        path = os.path.join(
+            OUTPUT_DIR,
+            "recv_" + self.filename
+        )
 
         sha256 = hashlib.sha256()
 
@@ -227,34 +242,92 @@ class MiniTCPReceiver:
 
                 sha256.update(data)
 
-        print("\nTransfer Report")
-        print("-------------------------")
-        print("Filename:", self.filename)
-        print("Expected size:", self.filesize)
-        print("Actual size:", actual_size)
-        print("SHA-256:", sha256.hexdigest())
-        print("-------------------------")
+        return {
+            "filename": self.filename,
+            "filesize": os.path.getsize(path),
+            "sha256": sha256.hexdigest()
+        }
 
-        return actual_size, sha256.hexdigest()
+    def finish_connection(self, report):
+        payload = json.dumps(report).encode("utf-8")
 
-    def close(self):
-        if self.file and not self.file.closed:
-            self.flush_buffer()
-            self.file.close()
+        self.send_packet(
+            self.server_seq + 1,
+            self.expected_seq,
+            ACK,
+            payload
+        )
 
-        self.server.close()
+        self.server_seq += 1
+
+        self.send_packet(
+            self.server_seq,
+            self.expected_seq,
+            FIN | ACK
+        )
+
+        retries = 0
+
+        while retries < MAX_RETRIES:
+            parsed = self.receive_packet()
+
+            if parsed is None:
+                retries += 1
+                continue
+
+            if parsed["flags"] & FIN:
+                self.send_packet(
+                    self.server_seq,
+                    self.expected_seq,
+                    ACK
+                )
+
+            elif parsed["flags"] & ACK:
+                if parsed["ack_num"] == self.server_seq + 1:
+                    print("[CONN] Connection closed.")
+                    return True
+
+        return False
 
     def start(self):
         print("Mini-TCP Receiver ready on port 9000.")
 
         try:
-            self.handshake()
-            self.receive_metadata()
-            self.receive_data()
-            self.report()
+            while True:
+                self.buffer.clear()
+                self.received_size = 0
+                self.filename = ""
+                self.filesize = 0
+                self.server_seq = random.randint(10000, 50000)
+
+                if not self.handshake():
+                    print("CONNECTION_ERROR")
+                    continue
+
+                if not self.receive_metadata():
+                    print("CONNECTION_ERROR")
+                    continue
+
+                if not self.receive_data():
+                    print("CONNECTION_ERROR")
+                    continue
+
+                report = self.create_report()
+
+                print(
+                    f"Saved recv_{self.filename} "
+                    f"({report['filesize']} bytes)."
+                )
+
+                print("SHA-256:", report["sha256"])
+
+                self.finish_connection(report)
+
+        except KeyboardInterrupt:
+            print("Receiver stopped.")
 
         finally:
-            self.close()
+            self.server.close()
 
 
 if __name__ == "__main__":
