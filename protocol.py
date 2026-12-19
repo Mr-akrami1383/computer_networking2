@@ -60,6 +60,7 @@ def create_packet(seq_num, ack_num, flags, window, payload=b""):
     return header + payload
 
 
+
 def parse_packet(packet):
     packet = bytes(packet)
 
@@ -83,7 +84,10 @@ def parse_packet(packet):
     if len(payload) != payload_len:
         return None
 
-    if checksum(packet) != 0:
+    check_data = bytearray(packet)
+    check_data[HEADER_SIZE - 2:HEADER_SIZE] = b"\x00\x00"
+
+    if checksum(check_data) != received_checksum:
         return None
 
     return {
