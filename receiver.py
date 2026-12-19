@@ -82,14 +82,15 @@ class MiniTCPReceiver:
 
     def handshake(self):
         print("Waiting for connection...")
-
         while True:
-            packet, address = self.server.recvfrom(65535)
-            parsed = parse_packet(packet)
-
-            if parsed is None:
+            try:
+                packet, address = self.server.recvfrom(65535)
+            except socket.timeout:
                 continue
 
+            parsed = parse_packet(packet)
+            if parsed is None:
+                continue
             if parsed["flags"] & SYN:
                 self.client = address
                 self.expected_seq = parsed["seq_num"] + 1
