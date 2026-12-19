@@ -10,9 +10,12 @@ FIN = 0x04
 DATA = 0x08
 
 MSS = 1000
+MAX_PAYLOAD = 65535
 
 
 def checksum(data):
+    data = bytes(data)
+
     if len(data) % 2 == 1:
         data += b"\x00"
 
@@ -27,7 +30,10 @@ def checksum(data):
 
 
 def create_packet(seq_num, ack_num, flags, window, payload=b""):
-    payload_len = len(payload)
+    payload = bytes(payload)
+
+    if len(payload) > MAX_PAYLOAD:
+        raise ValueError("Payload is too large")
 
     header = struct.pack(
         HEADER_FORMAT,
@@ -35,7 +41,7 @@ def create_packet(seq_num, ack_num, flags, window, payload=b""):
         ack_num,
         flags,
         window,
-        payload_len,
+        len(payload),
         0
     )
 
@@ -47,7 +53,7 @@ def create_packet(seq_num, ack_num, flags, window, payload=b""):
         ack_num,
         flags,
         window,
-        payload_len,
+        len(payload),
         check
     )
 
@@ -55,10 +61,15 @@ def create_packet(seq_num, ack_num, flags, window, payload=b""):
 
 
 def parse_packet(packet):
+    packet = bytes(packet)
+
     if len(packet) < HEADER_SIZE:
         return None
 
-    fields = struct.unpack(HEADER_FORMAT, packet[:HEADER_SIZE])
+    try:
+        fields = struct.unpack(HEADER_FORMAT, packet[:HEADER_SIZE])
+    except struct.error:
+        return None
 
     seq_num = fields[0]
     ack_num = fields[1]
