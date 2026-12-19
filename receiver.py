@@ -4,13 +4,15 @@ import os
 import json
 import hashlib
 import random
+import threading
+import queue
 
 from protocol import create_packet, parse_packet, SYN, ACK, FIN, DATA
 
 HOST = "0.0.0.0"
 PORT = 9000
 
-BUFFER_SIZE = 4000
+BUFFER_SIZE = 4096
 OUTPUT_DIR = "received_files"
 TIMEOUT = 1
 MAX_RETRIES = 30
@@ -30,12 +32,18 @@ class MiniTCPReceiver:
         self.filesize = 0
         self.received_size = 0
 
-        self.buffer = bytearray()
+        self.buffer = queue.Queue()
+        self.buffer_used = 0
+        self.buffer_lock = threading.Lock()
+
+        self.writer = None
+        self.output_path = ""
 
         os.makedirs(OUTPUT_DIR, exist_ok=True)
 
     def get_window(self):
-        return BUFFER_SIZE - len(self.buffer)
+        with self.buffer_lock:
+            return BUFFER_SIZE - self.buffer_used
 
     def send_packet(self, seq, ack, flags, payload=b""):
         packet = create_packet(
@@ -45,6 +53,7 @@ class MiniTCPReceiver:
             self.get_window(),
             payload
         )
+
         self.server.sendto(packet, self.client)
 
     def send_ack(self):
@@ -138,41 +147,68 @@ class MiniTCPReceiver:
                     if not isinstance(filename, str) or not filename:
                         continue
 
-                    if not isinstance(filesize, int) or filesize < 0:
+                    if type(filesize) is not int or filesize < 0:
                         continue
 
-                    self.filename = os.path.basename(
+                    filename = os.path.basename(
                         filename.replace("\\", "/")
                     )
 
-                    if self.filename in ("", ".", ".."):
+                    if filename in ("", ".", ".."):
                         continue
 
+                    self.filename = filename
                     self.filesize = filesize
+
+                    self.output_path = os.path.join(
+                        OUTPUT_DIR,
+                        "recv_" + filename
+                    )
 
                     self.send_ack()
                     return True
 
-                except (ValueError, KeyError, TypeError):
+                except (ValueError, KeyError, TypeError, UnicodeDecodeError):
                     continue
 
         return False
 
-    def flush_buffer(self, output):
-        if self.buffer:
-            output.write(self.buffer)
+    def writer_loop(self, output):
+        while True:
+            data = self.buffer.get()
+
+            if data is None:
+                self.buffer.task_done()
+                break
+
+            output.write(data)
             output.flush()
-            self.buffer.clear()
+
+            with self.buffer_lock:
+                self.buffer_used -= len(data)
+
+            self.buffer.task_done()
+
+    def start_writer(self, output):
+        self.writer = threading.Thread(
+            target=self.writer_loop,
+            args=(output,)
+        )
+        self.writer.start()
+
+    def stop_writer(self):
+        if self.writer is not None:
+            self.buffer.join()
+            self.buffer.put(None)
+            self.writer.join()
+            self.writer = None
 
     def receive_data(self):
-        path = os.path.join(
-            OUTPUT_DIR,
-            "recv_" + self.filename
-        )
-
         retries = 0
 
-        with open(path, "wb") as output:
+        with open(self.output_path, "wb") as output:
+            self.start_writer(output)
+
             while retries < MAX_RETRIES:
                 parsed = self.receive_packet()
 
@@ -187,26 +223,32 @@ class MiniTCPReceiver:
                 payload = parsed["payload"]
 
                 if flags & DATA:
+
+                    if len(payload) == 0:
+                        self.send_ack()
+                        continue
+
                     if seq == self.expected_seq:
+
                         if len(payload) > self.get_window():
                             self.send_ack()
                             continue
 
-                        self.buffer.extend(payload)
+                        with self.buffer_lock:
+                            self.buffer_used += len(payload)
+
+                        self.buffer.put(payload)
+
                         self.received_size += len(payload)
                         self.expected_seq += 1
 
                         self.send_ack()
 
-                        if self.get_window() == 0:
-                            self.flush_buffer(output)
-                            self.send_ack()
-
                     else:
                         if seq > self.expected_seq:
                             print(
-                                f"[OUT_OF_ORDER] Expected {self.expected_seq}, "
-                                f"got {seq}"
+                                f"[OUT_OF_ORDER] Expected #{self.expected_seq}, "
+                                f"got #{seq}"
                             )
                         else:
                             print(f"[DUPLICATE] Seq #{seq}")
@@ -214,26 +256,26 @@ class MiniTCPReceiver:
                         self.send_ack()
 
                 elif flags & FIN:
+
                     if self.received_size != self.filesize:
                         self.send_ack()
                         continue
 
-                    self.flush_buffer(output)
+                    self.stop_writer()
+
                     self.expected_seq = seq + 1
                     self.send_ack()
+
                     return True
+
+            self.stop_writer()
 
         return False
 
     def create_report(self):
-        path = os.path.join(
-            OUTPUT_DIR,
-            "recv_" + self.filename
-        )
-
         sha256 = hashlib.sha256()
 
-        with open(path, "rb") as file:
+        with open(self.output_path, "rb") as file:
             while True:
                 data = file.read(4096)
 
@@ -244,7 +286,7 @@ class MiniTCPReceiver:
 
         return {
             "filename": self.filename,
-            "filesize": os.path.getsize(path),
+            "filesize": os.path.getsize(self.output_path),
             "sha256": sha256.hexdigest()
         }
 
@@ -294,10 +336,13 @@ class MiniTCPReceiver:
 
         try:
             while True:
-                self.buffer.clear()
-                self.received_size = 0
+                self.client = None
+                self.expected_seq = 0
                 self.filename = ""
                 self.filesize = 0
+                self.received_size = 0
+                self.buffer = queue.Queue()
+                self.buffer_used = 0
                 self.server_seq = random.randint(10000, 50000)
 
                 if not self.handshake():
@@ -315,7 +360,7 @@ class MiniTCPReceiver:
                 report = self.create_report()
 
                 print(
-                    f"Saved recv_{self.filename} "
+                    f"Saved {os.path.basename(self.output_path)} "
                     f"({report['filesize']} bytes)."
                 )
 
@@ -327,6 +372,7 @@ class MiniTCPReceiver:
             print("Receiver stopped.")
 
         finally:
+            self.stop_writer()
             self.server.close()
 
 
