@@ -738,6 +738,13 @@ class MiniTCPSender:
                         self.data_retransmissions += 1
                         self.fast_retransmissions += 1
 
+                        self.cc.history.append({
+                            "cwnd": self.cc.cwnd,
+                            "ssthresh": self.cc.ssthresh,
+                            "state": self.cc.state,
+                            "event": "FAST_RTX",
+                        })
+
                         print(
                             f"[FAST_RTX] Retransmitting "
                             f"packet {base}"
