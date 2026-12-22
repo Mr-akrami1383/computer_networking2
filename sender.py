@@ -680,8 +680,8 @@ class MiniTCPSender:
                     )
 
                     print(
-                        f"[TIMEOUT] GBN timeout. "
-                        f"Retransmitting {len(pending)} packets."
+                        f"[TIMEOUT] Seq #{base} (RTO={self.rto * 1000:.1f} ms) -> "
+                        f"[RETRANSMIT] Window ({len(pending)} packets)"
                     )
 
                     if consecutive_timeouts >= MAX_RETRIES:
