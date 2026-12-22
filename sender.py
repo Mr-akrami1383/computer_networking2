@@ -1001,7 +1001,7 @@ class MiniTCPSender:
             print("Status: INVALID_INPUT")
             return False
 
-        if mode not in ("raw", "stop_and_wait", "gbn"):
+        if mode not in ("raw", "stop_and_wait", "gbn", "sr"):
             print("[ERROR] Unsupported mode.")
             print("Status: INVALID_INPUT")
             return False
@@ -1023,6 +1023,10 @@ class MiniTCPSender:
 
         elif mode == "gbn":
             success = self.send_file_gbn(filepath)
+
+        elif mode == "sr":
+            from sr_sender import send_file_sr
+            success = send_file_sr(self, filepath)
 
         else:
             success = self.send_file(filepath)
@@ -1239,7 +1243,7 @@ def parse_send_command(parts):
     filepath = parts[1]
     mode = parts[2]
 
-    if mode not in ("raw", "stop_and_wait", "gbn"):
+    if mode not in ("raw", "stop_and_wait", "gbn","sr"):
         raise ValueError("Invalid mode.")
 
     try:
