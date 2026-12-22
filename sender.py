@@ -684,8 +684,8 @@ class MiniTCPSender:
                         f"[RETRANSMIT] Window ({len(pending)} packets)"
                     )
 
-                    if consecutive_timeouts >= MAX_RETRIES:
-                        print("[ERROR] Maximum GBN timeouts reached.")
+                    if consecutive_timeouts >= HANDSHAKE_RETRIES:
+                        print("[CONN] Consecutive GBN timeouts -> CONNECTION_ERROR")
                         return False
 
                     for seq, packet_data in pending.items():
