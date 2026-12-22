@@ -965,53 +965,27 @@ class MiniTCPSender:
             return False
 
         try:
-            import matplotlib.pyplot as plt
-
+            from visualization import save_cwnd_plot
         except ImportError:
-            print("[ERROR] Install matplotlib: pip install matplotlib")
+            try:
+                import matplotlib.pyplot as plt  # noqa: F401
+            except ImportError:
+                print("[ERROR] Install matplotlib: pip install matplotlib")
+                return False
+            print("[ERROR] visualization module not found.")
             return False
 
-        steps = range(len(self.cc.history))
-
-        cwnd = [
-            item["cwnd"] / MSS
-            for item in self.cc.history
-        ]
-
-        ssthresh = [
-            item["ssthresh"] / MSS
-            for item in self.cc.history
-        ]
-
-        plt.figure(figsize=(10, 5))
-
-        plt.plot(
-            steps,
-            cwnd,
-            marker="o",
-            label="cwnd"
+        saved = save_cwnd_plot(
+            self.cc.history,
+            MSS,
+            self.cc_type,
+            "cwnd_plot.png",
         )
-
-        plt.plot(
-            steps,
-            ssthresh,
-            linestyle="--",
-            label="ssthresh"
-        )
-
-        plt.xlabel("ACK / Event Number")
-        plt.ylabel("Window Size (MSS)")
-        plt.title(f"TCP {self.cc_type.upper()} Congestion Control")
-
-        plt.legend()
-        plt.grid(True)
-        plt.tight_layout()
-
-        plt.savefig("cwnd_plot.png")
-        plt.close()
+        if not saved:
+            print("[ERROR] Not enough congestion control data to plot.")
+            return False
 
         print("[PLOT] Saved cwnd_plot.png")
-
         return True
 
     def transfer_file(self, filepath, mode="stop_and_wait"):
