@@ -1,0 +1,118 @@
+Enter command: send sample.bin gbn 0.05 0 20 0
+[CONN] Starting handshake...
+[CONN] Sending SYN (attempt 1/5)...
+[RTT] SRTT=0.001s | RTO=0.020s
+[CONN] SYN -> SYN-ACK -> ACK (ESTABLISHED)
+[FILE] Sending metadata...
+[FILE] Name: sample.bin
+[FILE] Size: 50 bytes
+[RTT] SRTT=0.001s | RTO=0.020s
+[FILE] Metadata sent successfully.
+[GBN] Starting window-based transmission...
+[RTT] SRTT=0.003s | RTO=0.027s
+[GBN] ACK=19930 | Progress=100.0% | cwnd=2.00 MSS | ssthresh=16.00 MSS | State=SLOW_START
+[GBN] File transmission completed.
+[FIN] Sending FIN...
+[RTT] SRTT=0.003s | RTO=0.021s
+[FIN] FIN acknowledged.
+[CONN] Waiting for receiver report...
+[TIMEOUT] Waiting for receiver 1/30
+
+[REPORT] Receiver report:
+{
+    "filename": "sample.bin",
+    "filesize": 50,
+    "sha256": "9863a986acb716873415f4a079c9ea18e5d8f049499c39c87d24c690134c4223"
+}
+[CONN] FIN -> ACK -> FIN -> ACK (TIME_WAIT)
+[CONN] TIME_WAIT completed. Connection CLOSED.
+
+========== TRANSFER SUMMARY ==========
+Mode: gbn
+Status: OK
+File: sample.bin (50 bytes)
+Packets Sent: 1 (Retransmissions: 0, FastRtx: 0, Timeouts: 0)
+Completion Time: 0.083 s
+Throughput: 0.59 KiB/s
+Goodput: 0.59 KiB/s
+Final EstRTT: 3.49 ms
+Final RTO: 21.49 ms
+Integrity: MATCH
+Enter command: send sample.bin gbn 0 0 10 0.1
+[CONN] Starting handshake...
+[CONN] Sending SYN (attempt 1/5)...
+[RTT] SRTT=0.000s | RTO=0.020s
+[CONN] SYN -> SYN-ACK -> ACK (ESTABLISHED)
+[FILE] Sending metadata...
+[FILE] Name: sample.bin
+[FILE] Size: 50 bytes
+[RTT] SRTT=0.000s | RTO=0.020s
+[FILE] Metadata sent successfully.
+[GBN] Starting window-based transmission...
+[RTT] SRTT=0.002s | RTO=0.020s
+[GBN] ACK=11328 | Progress=100.0% | cwnd=2.00 MSS | ssthresh=16.00 MSS | State=SLOW_START
+[GBN] File transmission completed.
+[FIN] Sending FIN...
+[RTT] SRTT=0.002s | RTO=0.020s
+[FIN] FIN acknowledged.
+[CONN] Waiting for receiver report...
+
+[REPORT] Receiver report:
+{
+    "filename": "sample.bin",
+    "filesize": 50,
+    "sha256": "9863a986acb716873415f4a079c9ea18e5d8f049499c39c87d24c690134c4223"
+}
+[CONN] FIN -> ACK -> FIN -> ACK (TIME_WAIT)
+[CONN] TIME_WAIT completed. Connection CLOSED.
+
+========== TRANSFER SUMMARY ==========
+Mode: gbn
+Status: OK
+File: sample.bin (50 bytes)
+Packets Sent: 1 (Retransmissions: 0, FastRtx: 0, Timeouts: 0)
+Completion Time: 0.017 s
+Throughput: 2.83 KiB/s
+Goodput: 2.83 KiB/s
+Final EstRTT: 1.62 ms
+Final RTO: 20.00 ms
+Integrity: MATCH
+Enter command: send sample.bin gbn 0.05 0 15 0
+[CONN] Starting handshake...
+[CONN] Sending SYN (attempt 1/5)...
+[RTT] SRTT=0.000s | RTO=0.020s
+[CONN] SYN -> SYN-ACK -> ACK (ESTABLISHED)
+[FILE] Sending metadata...
+[FILE] Name: sample.bin
+[FILE] Size: 50 bytes
+[RTT] SRTT=0.000s | RTO=0.020s
+[FILE] Metadata sent successfully.
+[GBN] Starting window-based transmission...
+[RTT] SRTT=0.002s | RTO=0.020s
+[GBN] ACK=28817 | Progress=100.0% | cwnd=2.00 MSS | ssthresh=16.00 MSS | State=SLOW_START
+[GBN] File transmission completed.
+[FIN] Sending FIN...
+[RTT] SRTT=0.002s | RTO=0.020s
+[FIN] FIN acknowledged.
+[CONN] Waiting for receiver report...
+
+[REPORT] Receiver report:
+{
+    "filename": "sample.bin",
+    "filesize": 50,
+    "sha256": "9863a986acb716873415f4a079c9ea18e5d8f049499c39c87d24c690134c4223"
+}
+[CONN] FIN -> ACK -> FIN -> ACK (TIME_WAIT)
+[CONN] TIME_WAIT completed. Connection CLOSED.
+
+========== TRANSFER SUMMARY ==========
+Mode: gbn
+Status: OK
+File: sample.bin (50 bytes)
+Packets Sent: 1 (Retransmissions: 0, FastRtx: 0, Timeouts: 0)
+Completion Time: 0.021 s
+Throughput: 2.35 KiB/s
+Goodput: 2.35 KiB/s
+Final EstRTT: 2.03 ms
+Final RTO: 20.00 ms
+Integrity: MATCH
