@@ -9,14 +9,13 @@ Enter command: send sample.bin gbn 0.05 0 20 0
 [RTT] SRTT=0.001s | RTO=0.020s
 [FILE] Metadata sent successfully.
 [GBN] Starting window-based transmission...
-[RTT] SRTT=0.003s | RTO=0.027s
-[GBN] ACK=19930 | Progress=100.0% | cwnd=2.00 MSS | ssthresh=16.00 MSS | State=SLOW_START
+[RTT] SRTT=0.003s | RTO=0.025s
+[GBN] ACK=19470 | Progress=100.0% | cwnd=2.00 MSS | ssthresh=16.00 MSS | State=SLOW_START
 [GBN] File transmission completed.
 [FIN] Sending FIN...
-[RTT] SRTT=0.003s | RTO=0.021s
+[RTT] SRTT=0.003s | RTO=0.022s
 [FIN] FIN acknowledged.
 [CONN] Waiting for receiver report...
-[TIMEOUT] Waiting for receiver 1/30
 
 [REPORT] Receiver report:
 {
@@ -32,11 +31,11 @@ Mode: gbn
 Status: OK
 File: sample.bin (50 bytes)
 Packets Sent: 1 (Retransmissions: 0, FastRtx: 0, Timeouts: 0)
-Completion Time: 0.083 s
-Throughput: 0.59 KiB/s
-Goodput: 0.59 KiB/s
-Final EstRTT: 3.49 ms
-Final RTO: 21.49 ms
+Completion Time: 0.040 s
+Throughput: 1.22 KiB/s
+Goodput: 1.22 KiB/s
+Final EstRTT: 3.01 ms
+Final RTO: 22.20 ms
 Integrity: MATCH
 Enter command: send sample.bin gbn 0 0 10 0.1
 [CONN] Starting handshake...
@@ -50,7 +49,7 @@ Enter command: send sample.bin gbn 0 0 10 0.1
 [FILE] Metadata sent successfully.
 [GBN] Starting window-based transmission...
 [RTT] SRTT=0.002s | RTO=0.020s
-[GBN] ACK=11328 | Progress=100.0% | cwnd=2.00 MSS | ssthresh=16.00 MSS | State=SLOW_START
+[GBN] ACK=47516 | Progress=100.0% | cwnd=2.00 MSS | ssthresh=16.00 MSS | State=SLOW_START
 [GBN] File transmission completed.
 [FIN] Sending FIN...
 [RTT] SRTT=0.002s | RTO=0.020s
@@ -71,10 +70,10 @@ Mode: gbn
 Status: OK
 File: sample.bin (50 bytes)
 Packets Sent: 1 (Retransmissions: 0, FastRtx: 0, Timeouts: 0)
-Completion Time: 0.017 s
-Throughput: 2.83 KiB/s
-Goodput: 2.83 KiB/s
-Final EstRTT: 1.62 ms
+Completion Time: 0.019 s
+Throughput: 2.51 KiB/s
+Goodput: 2.51 KiB/s
+Final EstRTT: 1.63 ms
 Final RTO: 20.00 ms
 Integrity: MATCH
 Enter command: send sample.bin gbn 0.05 0 15 0
@@ -89,7 +88,7 @@ Enter command: send sample.bin gbn 0.05 0 15 0
 [FILE] Metadata sent successfully.
 [GBN] Starting window-based transmission...
 [RTT] SRTT=0.002s | RTO=0.020s
-[GBN] ACK=28817 | Progress=100.0% | cwnd=2.00 MSS | ssthresh=16.00 MSS | State=SLOW_START
+[GBN] ACK=48725 | Progress=100.0% | cwnd=2.00 MSS | ssthresh=16.00 MSS | State=SLOW_START
 [GBN] File transmission completed.
 [FIN] Sending FIN...
 [RTT] SRTT=0.002s | RTO=0.020s
@@ -111,8 +110,11 @@ Status: OK
 File: sample.bin (50 bytes)
 Packets Sent: 1 (Retransmissions: 0, FastRtx: 0, Timeouts: 0)
 Completion Time: 0.021 s
-Throughput: 2.35 KiB/s
-Goodput: 2.35 KiB/s
-Final EstRTT: 2.03 ms
+Throughput: 2.36 KiB/s
+Goodput: 2.36 KiB/s
+Final EstRTT: 2.02 ms
 Final RTO: 20.00 ms
 Integrity: MATCH
+Enter command: plot
+Matplotlib is building the font cache; this may take a moment.
+[PLOT] Saved cwnd_plot.png
