@@ -975,7 +975,7 @@ class MiniTCPSender:
             from visualization import save_cwnd_plot
         except ImportError:
             try:
-                import matplotlib.pyplot as plt  # noqa: F401
+                import matplotlib.pyplot as plt
             except ImportError:
                 print("[ERROR] Install matplotlib: pip install matplotlib")
                 return False
