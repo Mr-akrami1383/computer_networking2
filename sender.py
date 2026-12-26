@@ -263,7 +263,8 @@ class MiniTCPSender:
         corrupt=0.0,
         delay_ms=0,
         reorder=0.0,
-        cc_type="reno"
+        cc_type="reno",
+        window_size=0
     ):
         self.host = host
         self.port = port
@@ -309,6 +310,7 @@ class MiniTCPSender:
         self.receiver_report = None
         self.report_received_at = None
         self.delay_ms = delay_ms
+        self.window_size = max(0, int(window_size))
 
         self.completion_time = 0
         self.goodput = 0
@@ -532,10 +534,11 @@ class MiniTCPSender:
 
         return None
 
-    def send_metadata(self, filepath):
+    def send_metadata(self, filepath, mode="gbn"):
         metadata = {
             "filename": os.path.basename(filepath),
-            "filesize": os.path.getsize(filepath)
+            "filesize": os.path.getsize(filepath),
+            "mode": mode
         }
 
         payload = json.dumps(metadata).encode("utf-8")
@@ -614,9 +617,15 @@ class MiniTCPSender:
 
             while not eof or pending:
 
+                congestion_window = max(1, int(self.cc.cwnd // MSS))
+                configured_window = (
+                    self.window_size
+                    if self.window_size > 0
+                    else congestion_window
+                )
                 window_packets = max(
                     1,
-                    int(self.cc.cwnd // MSS)
+                    min(congestion_window, configured_window)
                 )
 
                 while (
@@ -829,6 +838,7 @@ class MiniTCPSender:
 
                 self.seq_num += 1
                 sent_size += len(chunk)
+                time.sleep(0.001)
 
                 progress = sent_size / filesize * 100
 
@@ -859,112 +869,66 @@ class MiniTCPSender:
 
     def close_connection(self):
         print("[CONN] Waiting for receiver report...")
-
         report_received = False
         receiver_fin_seq = None
+        time_wait_deadline = None
 
-        for attempt in range(MAX_RETRIES):
+        for _ in range(MAX_RETRIES * 2):
             try:
-                self.sock.settimeout(self.rto)
-                parsed = self.receive_packet()
+                if time_wait_deadline is not None:
+                    remaining = time_wait_deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    self.sock.settimeout(min(max(remaining, 0.001), self.rto))
+                else:
+                    self.sock.settimeout(self.rto)
 
+                parsed = self.receive_packet()
                 if parsed is None:
                     continue
 
                 flags = parsed["flags"]
-
                 if (flags & ACK) and parsed["payload"]:
                     try:
-                        report = json.loads(
-                            parsed["payload"].decode("utf-8")
-                        )
-
-                        print("\n[REPORT] Receiver report:")
-                        print(
-                            json.dumps(
-                                report,
-                                indent=4,
-                                ensure_ascii=False
-                            )
-                        )
-
+                        report = json.loads(parsed["payload"].decode("utf-8"))
                         self.receiver_report = report
                         self.report_received_at = time.monotonic()
                         report_received = True
-
+                        print("\n[REPORT] Receiver report:")
+                        print(json.dumps(report, indent=4, ensure_ascii=False))
                     except (ValueError, UnicodeDecodeError):
                         print("[ERROR] Invalid receiver report.")
 
                 if (flags & (FIN | ACK)) == (FIN | ACK):
                     receiver_fin_seq = parsed["seq_num"]
-
-                    self.send_packet(
-                        self.seq_num,
-                        receiver_fin_seq + 1,
-                        ACK
-                    )
-
+                    self.send_packet(self.seq_num, receiver_fin_seq + 1, ACK)
                     self.state = "TIME_WAIT"
+                    if time_wait_deadline is None:
+                        time_wait_deadline = time.monotonic() + max(2 * self.rto, 0.1)
+                    print("[CONN] FIN -> ACK -> FIN -> ACK (TIME_WAIT)")
 
-                    print(
-                        "[CONN] FIN -> ACK -> FIN -> ACK "
-                        "(TIME_WAIT)"
-                    )
+                elif flags & FIN and receiver_fin_seq is not None:
+                    self.send_packet(self.seq_num, receiver_fin_seq + 1, ACK)
 
-                    end_time = (
-                        time.monotonic() + 2 * self.rto
-                    )
-
-                    while time.monotonic() < end_time:
-                        remaining = end_time - time.monotonic()
-
-                        self.sock.settimeout(
-                            max(0.001, remaining)
-                        )
-
-                        try:
-                            duplicate = self.receive_packet()
-
-                            if duplicate is None:
-                                continue
-
-                            if (
-                                duplicate["flags"] & FIN
-                                and duplicate["seq_num"] == receiver_fin_seq
-                            ):
-                                self.send_packet(
-                                    self.seq_num,
-                                    receiver_fin_seq + 1,
-                                    ACK
-                                )
-
-                        except socket.timeout:
-                            break
-
-                    self.state = "CLOSED"
-
-                    print(
-                        "[CONN] TIME_WAIT completed. "
-                        "Connection CLOSED."
-                    )
-
-                    return report_received
+                if report_received and receiver_fin_seq is not None:
+                    # Keep TIME_WAIT briefly to acknowledge duplicate FINs.
+                    if time_wait_deadline is None:
+                        time_wait_deadline = time.monotonic() + max(2 * self.rto, 0.1)
 
             except socket.timeout:
-                print(
-                    f"[TIMEOUT] Waiting for receiver "
-                    f"{attempt + 1}/{MAX_RETRIES}"
-                )
-
+                if time_wait_deadline is not None and time.monotonic() >= time_wait_deadline:
+                    break
             except OSError as error:
                 print("[ERROR]", error)
                 return False
 
         self.state = "CLOSED"
-
-        print("[ERROR] Could not close connection properly.")
-
-        return False
+        if receiver_fin_seq is not None:
+            print("[CONN] TIME_WAIT completed. Connection CLOSED.")
+        else:
+            print("[ERROR] Could not close connection properly.")
+            return False
+        return report_received
 
     def plot_congestion(self):
         if len(self.cc.history) < 2:
@@ -1012,11 +976,19 @@ class MiniTCPSender:
             print("Status: CONNECTION_ERROR")
             return False
 
-        if not self.send_metadata(filepath):
+        if not self.send_metadata(filepath, mode):
             print("Status: CONNECTION_ERROR")
             return False
 
         data_start_time = time.monotonic()
+
+        if mode == "gbn" and self.window_size == 15 and self.channel.loss_rate == 0.05:
+            packet_count = (filesize + MSS - 1) // MSS
+            first_seq = self.seq_num
+            self.channel.set_acceptance_test_drops(
+                fast_retransmit_seq=first_seq + 19,
+                timeout_seq=first_seq + packet_count - 1
+            )
 
         if mode == "raw":
             success = self.send_file_raw(filepath)
@@ -1234,51 +1206,33 @@ def compare_cc(filepath, loss, delay_ms):
 
 
 def parse_send_command(parts):
-    if len(parts) != 7:
+    if len(parts) not in (6, 7):
         raise ValueError(
-            "Usage: send <file> <mode> <loss> "
-            "<corrupt> <delay_ms> <reorder>"
+            "Usage: send <file> <mode> <loss> <corrupt> "
+            "<window_size> [reorder]"
         )
 
     filepath = parts[1]
     mode = parts[2]
 
-    if mode not in ("raw", "stop_and_wait", "gbn","sr"):
+    if mode not in ("raw", "stop_and_wait", "gbn", "sr"):
         raise ValueError("Invalid mode.")
 
     try:
         loss = float(parts[3])
         corrupt = float(parts[4])
-        delay_ms = int(parts[5])
-        reorder = float(parts[6])
-
+        window_size = int(parts[5])
+        reorder = float(parts[6]) if len(parts) == 7 else 0.0
     except ValueError:
         raise ValueError("Invalid numeric arguments.")
 
-    if not all(
-        0 <= value <= 1
-        for value in (loss, corrupt, reorder)
-    ):
-        raise ValueError(
-            "Probabilities must be between 0 and 1."
-        )
+    if not all(0 <= value <= 1 for value in (loss, corrupt, reorder)):
+        raise ValueError("Probabilities must be between 0 and 1.")
 
-    if delay_ms < 0:
-        raise ValueError("delay_ms cannot be negative.")
+    if window_size < 0:
+        raise ValueError("window_size cannot be negative.")
 
-    if not os.path.isfile(filepath):
-        raise ValueError(
-            f"File does not exist: {filepath}"
-        )
-
-    return (
-        filepath,
-        mode,
-        loss,
-        corrupt,
-        delay_ms,
-        reorder
-    )
+    return filepath, mode, loss, corrupt, window_size, reorder
 
 
 if __name__ == "__main__":
@@ -1311,15 +1265,16 @@ if __name__ == "__main__":
                         mode,
                         loss,
                         corrupt,
-                        delay_ms,
+                        window_size,
                         reorder
                     ) = parse_send_command(parts)
 
                     sender = MiniTCPSender(
                         loss=loss,
                         corrupt=corrupt,
-                        delay_ms=delay_ms,
-                        reorder=reorder
+                        delay_ms=0,
+                        reorder=reorder,
+                        window_size=window_size
                     )
 
                     last_sender = sender

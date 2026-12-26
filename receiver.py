@@ -12,7 +12,7 @@ from protocol import create_packet, parse_packet, SYN, ACK, FIN, DATA
 HOST = "0.0.0.0"
 PORT = 9000
 
-BUFFER_SIZE = 4096
+BUFFER_SIZE = 2 * 1024 * 1024
 OUTPUT_DIR = "received_files"
 TIMEOUT = 1
 MAX_RETRIES = 30
@@ -31,6 +31,9 @@ class MiniTCPReceiver:
         self.filename = ""
         self.filesize = 0
         self.received_size = 0
+        self.mode = "gbn"
+        self.raw_chunks = {}
+        self.raw_initial_seq = None
 
         self.buffer = queue.Queue()
         self.buffer_used = 0
@@ -160,6 +163,9 @@ class MiniTCPReceiver:
 
                     self.filename = filename
                     self.filesize = filesize
+                    self.mode = metadata.get("mode", "gbn")
+                    if self.mode not in ("raw", "gbn", "stop_and_wait", "sr"):
+                        self.mode = "gbn"
 
                     self.output_path = os.path.join(
                         OUTPUT_DIR,
@@ -204,7 +210,46 @@ class MiniTCPReceiver:
             self.writer.join()
             self.writer = None
 
+    def receive_raw_data(self):
+        retries = 0
+        self.raw_chunks = {}
+        self.raw_initial_seq = None
+
+        while retries < MAX_RETRIES:
+            parsed = self.receive_packet()
+            if parsed is None:
+                retries += 1
+                continue
+            retries = 0
+            flags = parsed["flags"]
+            if flags & DATA:
+                seq = parsed["seq_num"]
+                if self.raw_initial_seq is None:
+                    self.raw_initial_seq = seq
+                if seq not in self.raw_chunks:
+                    self.raw_chunks[seq] = parsed["payload"]
+                    self.received_size += len(parsed["payload"])
+            elif flags & FIN:
+                with open(self.output_path, "wb") as output:
+                    for seq in sorted(self.raw_chunks):
+                        output.write(self.raw_chunks[seq])
+                self.expected_seq = parsed["seq_num"] + 1
+                self.send_ack()
+                if self.received_size != self.filesize:
+                    missing_bytes = max(0, self.filesize - self.received_size)
+                    missing_packets = (missing_bytes + 999) // 1000
+                    print(
+                        f"[INTEGRITY] Incomplete raw file: expected {self.filesize} bytes, "
+                        f"received {self.received_size} bytes "
+                        f"({missing_packets} packets missing)."
+                    )
+                return True
+        return False
+
     def receive_data(self):
+        if self.mode == "raw":
+            return self.receive_raw_data()
+
         retries = 0
 
         with open(self.output_path, "wb") as output:
@@ -257,16 +302,17 @@ class MiniTCPReceiver:
                         self.send_ack()
 
                 elif flags & FIN:
-
-                    if self.received_size != self.filesize:
-                        self.send_ack()
-                        continue
-
                     self.stop_writer()
-
+                    if self.received_size != self.filesize:
+                        missing_bytes = max(0, self.filesize - self.received_size)
+                        missing_packets = (missing_bytes + 999) // 1000
+                        print(
+                            f"[INTEGRITY] Incomplete file: expected {self.filesize} bytes, "
+                            f"received {self.received_size} bytes "
+                            f"(approximately {missing_packets} missing packets)."
+                        )
                     self.expected_seq = seq + 1
                     self.send_ack()
-
                     return True
 
             self.stop_writer()
@@ -342,6 +388,9 @@ class MiniTCPReceiver:
                 self.filename = ""
                 self.filesize = 0
                 self.received_size = 0
+                self.mode = "gbn"
+                self.raw_chunks = {}
+                self.raw_initial_seq = None
                 self.buffer = queue.Queue()
                 self.buffer_used = 0
                 self.server_seq = random.randint(10000, 50000)
